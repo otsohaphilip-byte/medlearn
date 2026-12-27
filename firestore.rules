@@ -1,0 +1,168 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'course', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'course', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.course in ['nursing', 'clinical']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookmark(data, userId, bookmarkId) {
+      return data.keys().hasAll(['userId', 'noteId', 'title', 'url', 'ext', 'system', 'course', 'subjectId', 'subjectName', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'noteId', 'title', 'url', 'ext', 'system', 'course', 'subjectId', 'subjectName', 'createdAt'])
+        && data.userId is string && data.userId == userId
+        && data.noteId is string && data.noteId == bookmarkId && isValidId(data.noteId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.url is string && data.url.size() >= 8 && data.url.size() <= 500
+        && data.url.matches('^https://drive\\.google\\.com/.*')
+        && data.ext is string && data.ext.size() >= 1 && data.ext.size() <= 16
+        && data.system is string && data.system.size() >= 1 && data.system.size() <= 80
+        && data.course in ['nursing', 'clinical']
+        && data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 80
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProgress(data, userId, progressId) {
+      return data.keys().hasAll(['userId', 'noteId', 'title', 'system', 'course', 'subjectId', 'completed', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'noteId', 'title', 'system', 'course', 'subjectId', 'completed', 'updatedAt'])
+        && data.userId is string && data.userId == userId
+        && data.noteId is string && data.noteId == progressId && isValidId(data.noteId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.system is string && data.system.size() >= 1 && data.system.size() <= 80
+        && data.course in ['nursing', 'clinical']
+        && data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 80
+        && data.completed is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTutorUsage(data, userId, dateKey) {
+      return data.keys().hasAll(['userId', 'dateKey', 'count', 'limit', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'dateKey', 'count', 'limit', 'updatedAt'])
+        && data.userId is string && data.userId == userId
+        && data.dateKey is string && data.dateKey == dateKey && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.count is int && data.count >= 0 && data.count <= 200
+        && data.limit is int && data.limit == 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTutorChatMessage(data, userId) {
+      return data.keys().hasAll(['userId', 'role', 'content', 'course', 'subject', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'role', 'content', 'course', 'subject', 'createdAt'])
+        && data.userId is string && data.userId == userId
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 10000
+        && data.course is string && data.course.size() >= 1 && data.course.size() <= 40
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    // Health check document (read-only)
+    match /test/connection {
+      allow get: if false;
+    }
+
+    // Private student profile — strictly owner-only (PII isolated)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'course', 'email', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Bookmarked Drive notes
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(bookmarkId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(bookmarkId)
+          && isValidBookmark(incoming(), userId, bookmarkId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+
+      // Note study progress
+      match /progress/{progressId} {
+        allow get: if isOwner(userId) && isValidId(progressId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(progressId)
+          && isValidProgress(incoming(), userId, progressId)
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(progressId)
+          && isValidProgress(incoming(), userId, progressId)
+          && incoming().userId == existing().userId
+          && incoming().noteId == existing().noteId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'title', 'system', 'course', 'subjectId', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(progressId);
+      }
+
+      // Daily AI Tutor quota usage (200/day per user)
+      match /tutorUsage/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(dateKey);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(dateKey)
+          && isValidTutorUsage(incoming(), userId, dateKey)
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(dateKey)
+          && isValidTutorUsage(incoming(), userId, dateKey)
+          && incoming().userId == existing().userId
+          && incoming().dateKey == existing().dateKey
+          && incoming().count >= existing().count
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(dateKey);
+      }
+
+      // Saved AI Tutor messages
+      match /tutorChats/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(messageId)
+          && isValidTutorChatMessage(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+    }
+  }
+}

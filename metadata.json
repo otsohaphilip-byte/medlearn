@@ -1,0 +1,6 @@
+{
+  "name": "MediStudy KE",
+  "description": "Free KMTC learning hub for Nursing and Clinical Medicine students with organized Google Drive notes and an AI Tutor with labelled SVG diagrams.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

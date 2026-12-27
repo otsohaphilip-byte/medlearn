@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private student account profile storing display name, email, and preferred course.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "course": { "type": "string", "enum": ["nursing", "clinical"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "course", "createdAt", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "A Google Drive study note bookmarked by a specific student.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "noteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 300 },
+        "url": { "type": "string", "maxLength": 500 },
+        "ext": { "type": "string", "maxLength": 16 },
+        "system": { "type": "string", "maxLength": 80 },
+        "course": { "type": "string", "enum": ["nursing", "clinical"] },
+        "subjectId": { "type": "string", "maxLength": 80 },
+        "subjectName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "noteId", "title", "url", "ext", "system", "course", "subjectId", "subjectName", "createdAt"]
+    },
+    "StudyProgress": {
+      "title": "StudyProgress",
+      "description": "Tracks whether a student has completed studying a specific note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "noteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 300 },
+        "system": { "type": "string", "maxLength": 80 },
+        "course": { "type": "string", "enum": ["nursing", "clinical"] },
+        "subjectId": { "type": "string", "maxLength": 80 },
+        "completed": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "noteId", "title", "system", "course", "subjectId", "completed", "updatedAt"]
+    },
+    "TutorUsage": {
+      "title": "TutorUsage",
+      "description": "Per-user daily AI Tutor question counter (200 questions/day per user, resets daily EAT).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "count": { "type": "integer" },
+        "limit": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateKey", "count", "limit", "updatedAt"]
+    },
+    "TutorChatMessage": {
+      "title": "TutorChatMessage",
+      "description": "AI Tutor conversation message saved privately per student account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "maxLength": 10000 },
+        "course": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "content", "course", "subject", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile owned strictly by userId."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Student's private bookmarked Google Drive notes."
+    },
+    "/users/{userId}/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/StudyProgress" },
+      "description": "Student's private note study completion progress."
+    },
+    "/users/{userId}/tutorUsage/{dateKey}": {
+      "schema": { "$ref": "#/entities/TutorUsage" },
+      "description": "Student's daily AI Tutor usage counter capped at 200 per day."
+    },
+    "/users/{userId}/tutorChats/{messageId}": {
+      "schema": { "$ref": "#/entities/TutorChatMessage" },
+      "description": "Student's private AI Tutor chat history."
+    }
+  }
+}
