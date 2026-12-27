@@ -4,7 +4,7 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { Header, type AppView } from "./components/Header";
 import { HomePage } from "./components/HomePage";
 import { SubjectNotesView, type DriveNoteItem } from "./components/SubjectNotesView";
-import { AiTutorPage, type TutorMessage } from "./components/AiTutorPage";
+import { AiTutorPage, type SendTutorPayload, type TutorMessage } from "./components/AiTutorPage";
 import { AccountView } from "./components/AccountView";
 import { Footer } from "./components/Footer";
 import { PWAUpdateBanner } from "./components/PWAUpdateBanner";
@@ -116,9 +116,17 @@ function loadGuestMessages(): TutorMessage[] {
 
 function saveGuestMessages(messages: TutorMessage[]): void {
   try {
+    const lightweight = messages.map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      course: m.course,
+      subject: m.subject,
+      timestamp: m.timestamp,
+    }));
     localStorage.setItem(
       GUEST_HISTORY_KEY,
-      JSON.stringify({ dateKey: getNairobiDateKey(), messages })
+      JSON.stringify({ dateKey: getNairobiDateKey(), messages: lightweight })
     );
   } catch {
     // Ignore storage errors
@@ -154,7 +162,7 @@ export default function App() {
   const [messages, setMessages] = useState<TutorMessage[]>(() => loadGuestMessages());
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [lastFailedQuestion, setLastFailedQuestion] = useState<string | null>(null);
+  const [lastFailedPayload, setLastFailedPayload] = useState<SendTutorPayload | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const initialGuestQuota = loadGuestQuota();
@@ -385,9 +393,14 @@ export default function App() {
     await setUserProgress(currentUser.uid, docData).catch(() => {});
   };
 
-  const handleSendQuestion = async (questionText: string) => {
-    const trimmed = questionText.trim();
-    if (!trimmed || isLoading) return;
+  const handleSendQuestion = async (input: SendTutorPayload | string) => {
+    const payload: SendTutorPayload =
+      typeof input === "string" ? { question: input } : input;
+    const trimmed = (payload.question || "").trim();
+    const hasAudio = Boolean(payload.audio);
+    const hasImage = Boolean(payload.image);
+
+    if ((!trimmed && !hasAudio && !hasImage) || isLoading) return;
 
     if (remaining <= 0) {
       setErrorMessage(
@@ -398,20 +411,40 @@ export default function App() {
 
     const courseLabel = COURSE_META[activeCourse].label;
     setErrorMessage(null);
-    setLastFailedQuestion(null);
+    setLastFailedPayload(null);
 
     const historyPayload = messages.slice(-6).map((m) => ({
       role: m.role,
       content: m.content,
     }));
 
+    const displayContent = trimmed
+      ? trimmed
+      : hasAudio && hasImage
+        ? "[Voice note + image attached]"
+        : hasAudio
+          ? "[Voice note]"
+          : "[Image attached]";
+
     const userMsg: TutorMessage = {
       id: `u_${Date.now()}`,
       role: "user",
-      content: trimmed,
+      content: displayContent,
       course: courseLabel,
       subject: selectedTutorSubject,
       timestamp: new Date().toISOString(),
+      audioUrl: payload.audioUrl,
+      audioDurationSec: payload.audioDurationSec,
+      imagePreviewUrl: payload.imagePreviewUrl,
+    };
+
+    const userMsgForStorage: TutorMessage = {
+      id: userMsg.id,
+      role: userMsg.role,
+      content: userMsg.content,
+      course: userMsg.course,
+      subject: userMsg.subject,
+      timestamp: userMsg.timestamp,
     };
 
     setMessages((prev) => [...prev, userMsg]);
@@ -422,18 +455,28 @@ export default function App() {
     const timeoutId = setTimeout(() => controller.abort(), 20_000);
 
     try {
+      const requestBody: Record<string, unknown> = {
+        question: hasAudio && !trimmed ? "" : trimmed,
+        course: courseLabel,
+        subject: selectedTutorSubject,
+        history: historyPayload,
+      };
+      if (hasAudio && payload.audio) {
+        requestBody.audio = payload.audio;
+        requestBody.audioMime = payload.audioMime || "audio/webm";
+      }
+      if (hasImage && payload.image) {
+        requestBody.image = payload.image;
+        requestBody.imageMime = payload.imageMime || "image/jpeg";
+      }
+
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-student-session": activeSessionKey(currentUser),
         },
-        body: JSON.stringify({
-          question: trimmed,
-          course: courseLabel,
-          subject: selectedTutorSubject,
-          history: historyPayload,
-        }),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
 
@@ -451,7 +494,7 @@ export default function App() {
         setErrorMessage(
           "The tutor service returned an unexpected response. Please try again shortly — your question count was not used."
         );
-        setLastFailedQuestion(trimmed);
+        setLastFailedPayload(payload);
         return;
       }
 
@@ -463,7 +506,7 @@ export default function App() {
           data.error ||
             "The tutor could not respond right now. Please try again in a moment — your question count was not used."
         );
-        setLastFailedQuestion(trimmed);
+        setLastFailedPayload(payload);
         return;
       }
 
@@ -486,7 +529,7 @@ export default function App() {
         setRemaining(Math.max(0, DAILY_QUESTION_LIMIT - nextUsed));
         setLimit(DAILY_QUESTION_LIMIT);
         void saveUserDailyUsage(currentUser.uid, today, nextUsed).catch(() => {});
-        void saveUserTutorMessage(currentUser.uid, userMsg).catch(() => {});
+        void saveUserTutorMessage(currentUser.uid, userMsgForStorage).catch(() => {});
         void saveUserTutorMessage(currentUser.uid, assistantMsg).catch(() => {});
       } else if (
         typeof data.remaining === "number" &&
@@ -503,7 +546,7 @@ export default function App() {
           ? "The tutor took longer than 20 seconds to reply. Please try asking again — your question count was not used."
           : "Connection interrupted. Please check your internet and try again — your question count was not used."
       );
-      setLastFailedQuestion(trimmed);
+      setLastFailedPayload(payload);
     } finally {
       clearTimeout(timeoutId);
       setIsLoading(false);
@@ -511,21 +554,27 @@ export default function App() {
   };
 
   const handleRetryLast = () => {
-    if (!lastFailedQuestion) return;
+    if (!lastFailedPayload) return;
+    const retryTarget = lastFailedPayload;
     setMessages((prev) => {
       const last = prev[prev.length - 1];
-      if (last && last.role === "user" && last.content === lastFailedQuestion) {
+      if (last && last.role === "user") {
         return prev.slice(0, -1);
       }
       return prev;
     });
-    void handleSendQuestion(lastFailedQuestion);
+    void handleSendQuestion(retryTarget);
   };
 
   const handleClearChat = () => {
+    messages.forEach((msg) => {
+      if (msg.audioUrl?.startsWith("blob:")) {
+        URL.revokeObjectURL(msg.audioUrl);
+      }
+    });
     setMessages([]);
     setErrorMessage(null);
-    setLastFailedQuestion(null);
+    setLastFailedPayload(null);
     if (currentUser) {
       void clearUserTutorHistory(currentUser.uid).catch(() => {});
     }

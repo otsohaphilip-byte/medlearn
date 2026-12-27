@@ -1,11 +1,17 @@
 import {
+  ALLOWED_AUDIO_MIMES,
+  ALLOWED_IMAGE_MIMES,
   corsHeaders,
   getClientKey,
   getQuotaSnapshot,
   incrementQuota,
   jsonResponse,
+  MAX_AUDIO_BASE64_LENGTH,
   MAX_HISTORY_MESSAGES,
+  MAX_IMAGE_BASE64_LENGTH,
   MAX_QUESTION_LENGTH,
+  normalizeBase64Media,
+  normalizeMimeType,
   sanitizeCourse,
   sanitizeSubject,
   SYSTEM_INSTRUCTION,
@@ -22,6 +28,11 @@ interface IncomingHistoryItem {
   role: "user" | "assistant";
   content: string;
 }
+
+type InteractionContentBlock =
+  | { type: "text"; text: string }
+  | { type: "audio"; data: string; mime_type: string }
+  | { type: "image"; data: string; mime_type: string };
 
 function normalizeHistory(raw: unknown): IncomingHistoryItem[] {
   if (!Array.isArray(raw)) return [];
@@ -102,23 +113,58 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   const course = sanitizeCourse(body.course);
   const subject = sanitizeSubject(body.subject);
   const history = normalizeHistory(body.history);
-  const audioData = typeof body.audio === "string" ? body.audio : "";
-  const audioMime =
-    typeof body.audioMime === "string" ? body.audioMime : "audio/webm";
 
-  if (!rawQuestion && !audioData) {
+  const hasAudioInput = typeof body.audio === "string" && body.audio.trim().length > 0;
+  const hasImageInput = typeof body.image === "string" && body.image.trim().length > 0;
+
+  let audioData: string | null = null;
+  let audioMime = "";
+  if (hasAudioInput) {
+    audioMime = normalizeMimeType(body.audioMime) || "audio/webm";
+    if (!ALLOWED_AUDIO_MIMES.has(audioMime)) {
+      return jsonResponse(
+        { error: "Unsupported voice recording format. Please try recording again.", ...snapshot },
+        400
+      );
+    }
+    audioData = normalizeBase64Media(body.audio, MAX_AUDIO_BASE64_LENGTH);
+    if (!audioData) {
+      return jsonResponse(
+        { error: "Voice note is too large or invalid. Please record a shorter clip.", ...snapshot },
+        400
+      );
+    }
+  }
+
+  let imageData: string | null = null;
+  let imageMime = "";
+  if (hasImageInput) {
+    imageMime = normalizeMimeType(body.imageMime) || "image/jpeg";
+    if (!ALLOWED_IMAGE_MIMES.has(imageMime)) {
+      return jsonResponse(
+        { error: "Unsupported image format. Please upload a JPEG, PNG, WebP, or GIF image.", ...snapshot },
+        400
+      );
+    }
+    imageData = normalizeBase64Media(body.image, MAX_IMAGE_BASE64_LENGTH);
+    if (!imageData) {
+      return jsonResponse(
+        { error: "Image is too large or invalid. Please choose a smaller picture.", ...snapshot },
+        400
+      );
+    }
+  }
+
+  if (!rawQuestion && !audioData && !imageData) {
     return jsonResponse(
-      { error: "Please type a medical or nursing question first.", ...snapshot },
+      { error: "Please type a question, record a voice note, or upload an image first.", ...snapshot },
       400
     );
   }
 
   if (rawQuestion.length > MAX_QUESTION_LENGTH) {
     return jsonResponse(
-      {
-        error: `Please keep your question under ${MAX_QUESTION_LENGTH} characters.`,
-        ...snapshot,
-      },
+      { error: `Please keep your question under ${MAX_QUESTION_LENGTH} characters.`, ...snapshot },
       400
     );
   }
@@ -128,7 +174,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     return jsonResponse(
       {
         error:
-          "The tutor is temporarily unavailable right now. Please try again shortly.",
+          "The tutor is temporarily unavailable right now. Please try again shortly — your question count was not used.",
         ...snapshot,
       },
       503
@@ -136,25 +182,49 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
 
   const contextPrefix = `[Course: ${course} | Subject: ${subject}]\n`;
-  const userText = `${contextPrefix}${
-    rawQuestion || "Listen to my voice question and answer it."
-  }`;
-  const userContent = audioData
-    ? [
-        { type: "text", text: userText },
-        { type: "audio", data: audioData, mime_type: audioMime },
-      ]
-    : [{ type: "text", text: userText }];
-  const inputPayload = [
-    ...history.map((m) => ({
-      type: m.role === "user" ? "user_input" : "model_output",
-      content: [{ type: "text", text: m.content }],
-    })),
-    {
-      type: "user_input",
-      content: userContent,
-    },
-  ];
+  const userContent: InteractionContentBlock[] = [];
+
+  if (audioData) {
+    userContent.push({
+      type: "audio",
+      data: audioData,
+      mime_type: audioMime,
+    });
+  }
+
+  if (imageData) {
+    userContent.push({
+      type: "image",
+      data: imageData,
+      mime_type: imageMime,
+    });
+  }
+
+  const fallbackPrompt =
+    audioData && imageData
+      ? "Listen carefully to my voice note and examine the attached image, then explain clearly like a teacher for a KMTC student."
+      : audioData
+        ? "Listen carefully to my voice note and answer my question clearly like a teacher for a KMTC student."
+        : "Examine this image carefully and explain what it shows clearly like a teacher for a KMTC student.";
+
+  userContent.push({
+    type: "text",
+    text: `${contextPrefix}${rawQuestion || fallbackPrompt}`,
+  });
+
+  const inputPayload =
+    history.length === 0 && !audioData && !imageData
+      ? `${contextPrefix}${rawQuestion}`
+      : [
+          ...history.map((m) => ({
+            type: m.role === "user" ? "user_input" : "model_output",
+            content: [{ type: "text" as const, text: m.content }],
+          })),
+          {
+            type: "user_input",
+            content: userContent,
+          },
+        ];
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), TUTOR_TIMEOUT_MS);

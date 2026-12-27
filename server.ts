@@ -5,11 +5,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
 import {
+  ALLOWED_AUDIO_MIMES,
+  ALLOWED_IMAGE_MIMES,
   DAILY_LIMIT,
   getNairobiDateKey,
   getNextNairobiMidnightIso,
+  MAX_AUDIO_BASE64_LENGTH,
   MAX_HISTORY_MESSAGES,
+  MAX_IMAGE_BASE64_LENGTH,
   MAX_QUESTION_LENGTH,
+  normalizeBase64Media,
+  normalizeMimeType,
   parseDriveFolderHtml,
   sanitizeCourse,
   sanitizeSubject,
@@ -106,19 +112,58 @@ function normalizeHistory(raw: unknown): IncomingHistoryItem[] {
     }));
 }
 
+interface MediaPayload {
+  audio?: { data: string; mime_type: string };
+  image?: { data: string; mime_type: string };
+}
+
+type InteractionContentBlock =
+  | { type: "text"; text: string }
+  | { type: "audio"; data: string; mime_type: string }
+  | { type: "image"; data: string; mime_type: string };
+
 async function callGeminiTutor(
   question: string,
   course: string,
   subject: string,
-  history: IncomingHistoryItem[]
+  history: IncomingHistoryItem[],
+  media: MediaPayload = {}
 ): Promise<string> {
   const contextPrefix = `[Course: ${course} | Subject: ${subject}]\n`;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), TUTOR_TIMEOUT_MS);
 
   try {
+    const userContent: InteractionContentBlock[] = [];
+    if (media.audio) {
+      userContent.push({
+        type: "audio",
+        data: media.audio.data,
+        mime_type: media.audio.mime_type,
+      });
+    }
+    if (media.image) {
+      userContent.push({
+        type: "image",
+        data: media.image.data,
+        mime_type: media.image.mime_type,
+      });
+    }
+
+    const fallbackPrompt =
+      media.audio && media.image
+        ? "Listen carefully to my voice note and examine the attached image, then explain clearly like a teacher for a KMTC student."
+        : media.audio
+          ? "Listen carefully to my voice note and answer my question clearly like a teacher for a KMTC student."
+          : "Examine this image carefully and explain what it shows clearly like a teacher for a KMTC student.";
+
+    userContent.push({
+      type: "text",
+      text: `${contextPrefix}${question || fallbackPrompt}`,
+    });
+
     const input =
-      history.length === 0
+      history.length === 0 && !media.audio && !media.image
         ? `${contextPrefix}${question}`
         : [
             ...history.map((msg) => ({
@@ -129,7 +174,7 @@ async function callGeminiTutor(
             })),
             {
               type: "user_input" as const,
-              content: [{ type: "text" as const, text: `${contextPrefix}${question}` }],
+              content: userContent,
             },
           ];
 
@@ -159,7 +204,7 @@ async function callGeminiTutor(
 async function startServer() {
   const app = express();
   app.set("trust proxy", 1);
-  app.use(express.json({ limit: "64kb" }));
+  app.use(express.json({ limit: "15mb" }));
 
   app.get("/api/tutor/quota", (req, res) => {
     const clientKey = sanitizeClientKey(req);
@@ -262,9 +307,53 @@ async function startServer() {
     const subject = sanitizeSubject(body.subject);
     const history = normalizeHistory(body.history);
 
-    if (!rawQuestion) {
+    const hasAudioInput = typeof body.audio === "string" && body.audio.trim().length > 0;
+    const hasImageInput = typeof body.image === "string" && body.image.trim().length > 0;
+    const media: MediaPayload = {};
+
+    if (hasAudioInput) {
+      const audioMime = normalizeMimeType(body.audioMime) || "audio/webm";
+      if (!ALLOWED_AUDIO_MIMES.has(audioMime)) {
+        res.status(400).json({
+          error: "Unsupported voice recording format. Please try recording again.",
+          ...snapshot,
+        });
+        return;
+      }
+      const audioData = normalizeBase64Media(body.audio, MAX_AUDIO_BASE64_LENGTH);
+      if (!audioData) {
+        res.status(400).json({
+          error: "Voice note is too large or invalid. Please record a shorter clip.",
+          ...snapshot,
+        });
+        return;
+      }
+      media.audio = { data: audioData, mime_type: audioMime };
+    }
+
+    if (hasImageInput) {
+      const imageMime = normalizeMimeType(body.imageMime) || "image/jpeg";
+      if (!ALLOWED_IMAGE_MIMES.has(imageMime)) {
+        res.status(400).json({
+          error: "Unsupported image format. Please upload a JPEG, PNG, WebP, or GIF image.",
+          ...snapshot,
+        });
+        return;
+      }
+      const imageData = normalizeBase64Media(body.image, MAX_IMAGE_BASE64_LENGTH);
+      if (!imageData) {
+        res.status(400).json({
+          error: "Image is too large or invalid. Please choose a smaller picture.",
+          ...snapshot,
+        });
+        return;
+      }
+      media.image = { data: imageData, mime_type: imageMime };
+    }
+
+    if (!rawQuestion && !media.audio && !media.image) {
       res.status(400).json({
-        error: "Please type a medical or nursing question first.",
+        error: "Please type a question, record a voice note, or upload an image first.",
         ...snapshot,
       });
       return;
@@ -279,7 +368,7 @@ async function startServer() {
     }
 
     try {
-      const answer = await callGeminiTutor(rawQuestion, course, subject, history);
+      const answer = await callGeminiTutor(rawQuestion, course, subject, history, media);
       const updatedQuota = incrementQuota(clientKey);
       res.json({
         answer,

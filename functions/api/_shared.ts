@@ -2,6 +2,52 @@ export const DAILY_LIMIT = 200;
 export const MAX_QUESTION_LENGTH = 1000;
 export const MAX_HISTORY_MESSAGES = 6;
 export const TUTOR_TIMEOUT_MS = 20_000;
+export const MAX_AUDIO_BASE64_LENGTH = 8_000_000;
+export const MAX_IMAGE_BASE64_LENGTH = 6_000_000;
+
+export const ALLOWED_AUDIO_MIMES = new Set([
+  "audio/webm",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/ogg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/aac",
+  "audio/flac",
+  "audio/m4a",
+  "audio/x-m4a",
+]);
+
+export const ALLOWED_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+export function normalizeMimeType(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const base = raw.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (base === "image/jpg") return "image/jpeg";
+  if (base === "audio/x-m4a") return "audio/mp4";
+  if (base === "audio/x-wav") return "audio/wav";
+  return base;
+}
+
+export function normalizeBase64Media(raw: unknown, maxLength: number): string | null {
+  if (typeof raw !== "string") return null;
+  let cleaned = raw.trim();
+  if (!cleaned) return null;
+  const commaIdx = cleaned.indexOf(",");
+  if (cleaned.startsWith("data:") && commaIdx !== -1) {
+    cleaned = cleaned.slice(commaIdx + 1).trim();
+  }
+  cleaned = cleaned.replace(/\s+/g, "");
+  if (!cleaned || cleaned.length > maxLength) return null;
+  if (!/^[A-Za-z0-9+/=_-]+$/.test(cleaned)) return null;
+  return cleaned;
+}
 
 export const ALLOWED_COURSES = new Set([
   "Nursing",
