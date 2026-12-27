@@ -102,14 +102,23 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   const course = sanitizeCourse(body.course);
   const subject = sanitizeSubject(body.subject);
   const history = normalizeHistory(body.history);
+  const audioData = typeof body.audio === "string" ? body.audio : "";
+  const audioMime =
+    typeof body.audioMime === "string" ? body.audioMime : "audio/webm";
 
-  if (!rawQuestion) {
-    return jsonResponse({ error: "Please type a medical or nursing question first.", ...snapshot }, 400);
+  if (!rawQuestion && !audioData) {
+    return jsonResponse(
+      { error: "Please type a medical or nursing question first.", ...snapshot },
+      400
+    );
   }
 
   if (rawQuestion.length > MAX_QUESTION_LENGTH) {
     return jsonResponse(
-      { error: `Please keep your question under ${MAX_QUESTION_LENGTH} characters.`, ...snapshot },
+      {
+        error: `Please keep your question under ${MAX_QUESTION_LENGTH} characters.`,
+        ...snapshot,
+      },
       400
     );
   }
@@ -119,7 +128,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     return jsonResponse(
       {
         error:
-          "The tutor is temporarily unavailable right now. Please try again shortly — your question count was not used.",
+          "The tutor is temporarily unavailable right now. Please try again shortly.",
         ...snapshot,
       },
       503
@@ -127,19 +136,25 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
 
   const contextPrefix = `[Course: ${course} | Subject: ${subject}]\n`;
-  const inputPayload =
-    history.length === 0
-      ? `${contextPrefix}${rawQuestion}`
-      : [
-          ...history.map((m) => ({
-            type: m.role === "user" ? "user_input" : "model_output",
-            content: [{ type: "text", text: m.content }],
-          })),
-          {
-            type: "user_input",
-            content: [{ type: "text", text: `${contextPrefix}${rawQuestion}` }],
-          },
-        ];
+  const userText = `${contextPrefix}${
+    rawQuestion || "Listen to my voice question and answer it."
+  }`;
+  const userContent = audioData
+    ? [
+        { type: "text", text: userText },
+        { type: "audio", data: audioData, mime_type: audioMime },
+      ]
+    : [{ type: "text", text: userText }];
+  const inputPayload = [
+    ...history.map((m) => ({
+      type: m.role === "user" ? "user_input" : "model_output",
+      content: [{ type: "text", text: m.content }],
+    })),
+    {
+      type: "user_input",
+      content: userContent,
+    },
+  ];
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), TUTOR_TIMEOUT_MS);
