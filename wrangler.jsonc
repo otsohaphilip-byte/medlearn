@@ -4,7 +4,7 @@
   // enables runtime secrets & variables (do NOT deploy static-only).
   // Set secret in Cloudflare Dashboard -> Settings -> Variables and Secrets,
   // or via CLI: npx wrangler secret put GEMINI_API_KEY
-  "name": "medistudy-ke",
+  "name": "medlearn",
   "main": "./worker/index.ts",
   "compatibility_date": "2026-02-24",
   "assets": {
