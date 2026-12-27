@@ -102,11 +102,20 @@ export function incrementQuota(clientKey: string): QuotaSnapshot {
   };
 }
 
+export function sanitizeCourse(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return ALLOWED_COURSES.has(value) ? value : "Nursing";
+}
+
+export function sanitizeSubject(raw: unknown): string {
+  const value = typeof raw === "string" ? raw : "";
+  const cleaned = value.replace(/[\r\n[\]]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return cleaned || "All Subjects";
+}
+
 export function corsHeaders(): HeadersInit {
   return {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, x-student-session",
+    "X-Content-Type-Options": "nosniff",
   };
 }
 
@@ -114,7 +123,8 @@ export function jsonResponse(body: unknown, status = 200, extraHeaders: HeadersI
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      "Content-Type": "application/json",
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
       ...corsHeaders(),
       ...extraHeaders,
     },

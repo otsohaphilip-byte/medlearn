@@ -11,6 +11,8 @@ import {
   MAX_HISTORY_MESSAGES,
   MAX_QUESTION_LENGTH,
   parseDriveFolderHtml,
+  sanitizeCourse,
+  sanitizeSubject,
   SYSTEM_INSTRUCTION,
   TUTOR_TIMEOUT_MS,
   type DriveItem,
@@ -241,7 +243,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/tutor", async (req, res) => {
+  const handleChatPost: express.RequestHandler = async (req, res) => {
     const clientKey = sanitizeClientKey(req);
     const snapshot = getQuotaSnapshot(clientKey);
 
@@ -256,8 +258,8 @@ async function startServer() {
 
     const body = (req.body ?? {}) as Record<string, unknown>;
     const rawQuestion = typeof body.question === "string" ? body.question.trim() : "";
-    const rawSubject = typeof body.subject === "string" ? body.subject.trim() : "All Subjects";
-    const rawCourse = typeof body.course === "string" ? body.course.trim() : "Nursing";
+    const course = sanitizeCourse(body.course);
+    const subject = sanitizeSubject(body.subject);
     const history = normalizeHistory(body.history);
 
     if (!rawQuestion) {
@@ -277,7 +279,7 @@ async function startServer() {
     }
 
     try {
-      const answer = await callGeminiTutor(rawQuestion, rawCourse, rawSubject, history);
+      const answer = await callGeminiTutor(rawQuestion, course, subject, history);
       const updatedQuota = incrementQuota(clientKey);
       res.json({
         answer,
@@ -298,7 +300,10 @@ async function startServer() {
         ...getQuotaSnapshot(clientKey),
       });
     }
-  });
+  };
+
+  app.post("/api/chat", handleChatPost);
+  app.post("/api/tutor", handleChatPost);
 
   const distDir = path.resolve(__dirname, "dist");
   const isProduction = process.env.NODE_ENV === "production";

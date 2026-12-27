@@ -1,0 +1,16 @@
+{
+  // MediStudy KE - Cloudflare Workers with Static Assets configuration.
+  // Adding "main" runs the Worker server for /api/* routes so Cloudflare
+  // enables runtime secrets & variables (do NOT deploy static-only).
+  // Set secret in Cloudflare Dashboard -> Settings -> Variables and Secrets,
+  // or via CLI: npx wrangler secret put GEMINI_API_KEY
+  "name": "medistudy-ke",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-02-24",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  }
+}

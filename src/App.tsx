@@ -422,7 +422,7 @@ export default function App() {
     const timeoutId = setTimeout(() => controller.abort(), 20_000);
 
     try {
-      const response = await fetch("/api/tutor", {
+      const response = await fetch("/api/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -437,14 +437,23 @@ export default function App() {
         signal: controller.signal,
       });
 
-      const data = (await response.json()) as {
+      let data: {
         answer?: string;
         error?: string;
         remaining?: number;
         used?: number;
         limit?: number;
         dateKey?: string;
-      };
+      } = {};
+      try {
+        data = (await response.json()) as typeof data;
+      } catch {
+        setErrorMessage(
+          "The tutor service returned an unexpected response. Please try again shortly — your question count was not used."
+        );
+        setLastFailedQuestion(trimmed);
+        return;
+      }
 
       if (!response.ok || !data.answer) {
         if (typeof data.remaining === "number" && !currentUser) {
