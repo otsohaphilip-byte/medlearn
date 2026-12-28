@@ -73,7 +73,7 @@ export const PWAUpdateBanner: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-sm">
+    <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-sm">
       <button
         type="button"
         onClick={handleRefresh}

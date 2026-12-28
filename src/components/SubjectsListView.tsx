@@ -42,7 +42,7 @@ interface SubjectsListViewProps {
 }
 
 function SubjectCardIcon({ icon }: { icon: SubjectIconKey }) {
-  const cls = "w-5 h-5 text-[#0f766e]";
+  const cls = "w-5 h-5 text-[#0e7a53]";
   switch (icon) {
     case "bone":
       return <Bone className={cls} aria-hidden="true" />;
@@ -106,7 +106,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
           <button
             type="button"
             onClick={onBackHome}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#4b675b] hover:text-[#0f766e] mb-2.5 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#4b675b] hover:text-[#0e7a53] mb-2.5 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             <span>Back to Home</span>
@@ -134,7 +134,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
             onClick={() => onCourseChange("nursing")}
             className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap cursor-pointer min-h-[40px] ${
               activeCourse === "nursing"
-                ? "bg-white text-[#0f766e] shadow-sm"
+                ? "bg-white text-[#0e7a53] shadow-sm"
                 : "text-[#4b675b] hover:text-[#152a21]"
             }`}
           >
@@ -147,7 +147,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
             onClick={() => onCourseChange("clinical")}
             className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap cursor-pointer min-h-[40px] ${
               activeCourse === "clinical"
-                ? "bg-white text-[#0f766e] shadow-sm"
+                ? "bg-white text-[#0e7a53] shadow-sm"
                 : "text-[#4b675b] hover:text-[#152a21]"
             }`}
           >
@@ -161,7 +161,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
         <label htmlFor="subjects-view-search" className="sr-only">
           Search Nursing or Clinical Medicine subjects
         </label>
-        <div className="flex items-center bg-white border border-[#b9d4c6] rounded-xl focus-within:border-[#0f766e] focus-within:ring-2 focus-within:ring-[#0f766e]/15 transition-all">
+        <div className="flex items-center bg-white border border-[#b9d4c6] rounded-xl focus-within:border-[#0e7a53] focus-within:ring-2 focus-within:ring-[#0e7a53]/15 transition-all">
           <Search className="w-5 h-5 text-[#5c786c] ml-4 shrink-0" aria-hidden="true" />
           <input
             id="subjects-view-search"
@@ -201,7 +201,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
                 onClick={() =>
                   onOpenTutor(activeMeta.label, "All Subjects", searchQuery.trim())
                 }
-                className="inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-[#0f766e] hover:bg-[#0d625c] text-white text-sm font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-[#0e7a53] hover:bg-[#0a5f41] text-white text-sm font-semibold transition-colors cursor-pointer"
               >
                 <GraduationCap className="w-4 h-4" aria-hidden="true" />
                 <span>Ask AI Tutor Instead</span>
@@ -209,7 +209,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
               <button
                 type="button"
                 onClick={() => onSearchChange("")}
-                className="inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-white border border-[#b9d4c6] hover:border-[#0f766e] text-[#152a21] text-sm font-medium transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-white border border-[#b9d4c6] hover:border-[#0e7a53] text-[#152a21] text-sm font-medium transition-colors cursor-pointer"
               >
                 Show all subjects
               </button>
@@ -220,15 +220,15 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
             {filteredSubjects.map((subject) => (
               <article
                 key={subject.id}
-                className="group bg-white border border-[#d8e7df] hover:border-[#0f766e] rounded-2xl p-5 flex flex-col justify-between transition-all duration-150 hover:-translate-y-0.5"
+                className="group bg-white border border-[#d8e7df] hover:border-[#0e7a53] rounded-2xl p-5 flex flex-col justify-between transition-all duration-150 hover:-translate-y-0.5"
               >
                 <button
                   type="button"
                   onClick={() => onSelectSubject(subject)}
-                  className="text-left flex-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0f766e] rounded-lg cursor-pointer"
+                  className="text-left flex-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0e7a53] rounded-lg cursor-pointer"
                 >
                   <div className="flex items-start justify-between gap-3 mb-4">
-                    <div className="w-11 h-11 rounded-xl bg-[#edf8f5] flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#edf8f2] flex items-center justify-center shrink-0">
                       <SubjectCardIcon icon={subject.icon} />
                     </div>
                     <span className="font-mono-nums text-xs font-medium text-[#668075]">
@@ -240,7 +240,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
                     </span>
                   </div>
 
-                  <h2 className="font-display text-lg font-bold text-[#10251c] group-hover:text-[#0f766e] transition-colors">
+                  <h2 className="font-display text-lg font-bold text-[#10251c] group-hover:text-[#0e7a53] transition-colors">
                     {subject.name}
                   </h2>
                   <p className="mt-1.5 text-sm leading-relaxed text-[#4b675b]">
@@ -256,7 +256,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectSubject(subject)}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0f766e] hover:text-[#0d625c] min-h-[36px] whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0e7a53] hover:text-[#0a5f41] min-h-[36px] whitespace-nowrap cursor-pointer"
                   >
                     <FolderOpen className="w-4 h-4" aria-hidden="true" />
                     <span>Browse by system</span>
@@ -272,7 +272,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
                         subject.starterQuestions[0]
                       )
                     }
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#4b675b] hover:text-[#0f766e] min-h-[36px] px-2 rounded-lg hover:bg-[#edf8f5] transition-colors whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#4b675b] hover:text-[#0e7a53] min-h-[36px] px-2 rounded-lg hover:bg-[#edf8f2] transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <span>Ask tutor</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -292,7 +292,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
             href={NURSING_DRIVE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-semibold text-[#0f766e] hover:text-[#0d625c] hover:underline underline-offset-4"
+            className="inline-flex items-center gap-1 font-semibold text-[#0e7a53] hover:text-[#0a5f41] hover:underline underline-offset-4"
           >
             <span>Nursing Drive</span>
             <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
@@ -301,7 +301,7 @@ export const SubjectsListView: React.FC<SubjectsListViewProps> = ({
             href={CLINICAL_DRIVE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-semibold text-[#0f766e] hover:text-[#0d625c] hover:underline underline-offset-4"
+            className="inline-flex items-center gap-1 font-semibold text-[#0e7a53] hover:text-[#0a5f41] hover:underline underline-offset-4"
           >
             <span>Clinical Medicine Drive</span>
             <ArrowUpRight className="w-4 h-4" aria-hidden="true" />

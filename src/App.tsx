@@ -767,6 +767,13 @@ export default function App() {
         return;
       }
 
+      // When pressing Back from an inner tab opened from deep inside folders, jump straight to Home
+      // (check rawNext.depth < prevState.depth so closing a child modal on the same tab never unwinds)
+      if (prevState.returnToHome && rawNext.depth > 0 && rawNext.depth < prevState.depth) {
+        window.history.go(-rawNext.depth);
+        return;
+      }
+
       // Closing a modal on the exact same view — keep scroll position untouched
       if (
         rawNext.view === prevState.view &&
@@ -775,16 +782,6 @@ export default function App() {
       ) {
         historyDepthRef.current = Math.max(0, rawNext.depth);
         lastHistoryStateRef.current = rawNext;
-        return;
-      }
-
-      // When pressing Back from an inner tab opened from deep inside folders, jump straight to Home
-      if (
-        prevState.returnToHome &&
-        rawNext.depth > 0 &&
-        (rawNext.view !== prevState.view || rawNext.subjectId !== prevState.subjectId)
-      ) {
-        window.history.go(-rawNext.depth);
         return;
       }
 
@@ -829,6 +826,12 @@ export default function App() {
         isAppHistoryState(current) && typeof current.depth === "number"
           ? Math.max(0, current.depth)
           : historyDepthRef.current;
+
+      // If tapping Subjects while inside a subject/folder, pop cleanly back to Subjects(1) so next Back goes to Home(0)
+      if (view === "subjects" && activeView === "subject" && currentDepth >= 2) {
+        window.history.go(-(currentDepth - 1));
+        return;
+      }
 
       const isOnHome = currentDepth === 0 || activeView === "home";
       const nextDepth = isOnHome ? 1 : currentDepth;

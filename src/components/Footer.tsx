@@ -10,10 +10,10 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ activeCourse, onNavigate }) => {
   return (
-    <footer className="bg-white border-t border-[#d8e7df] mt-16 pb-20 md:pb-8">
+    <footer className="bg-white border-t border-[#d8e7df] mt-16 pb-20">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div className="space-y-1">
-          <p className="font-display text-base font-bold text-[#0f766e]">
+          <p className="font-display text-base font-bold text-[#0a5f41]">
             MediStudy KE by Scanfordzion
           </p>
           <p className="text-xs text-[#4b675b]">
@@ -28,21 +28,21 @@ export const Footer: React.FC<FooterProps> = ({ activeCourse, onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate("home")}
-            className="hover:text-[#0f766e] transition-colors cursor-pointer"
+            className="hover:text-[#0a5f41] transition-colors cursor-pointer"
           >
             Home
           </button>
           <button
             type="button"
             onClick={() => onNavigate("subjects")}
-            className="hover:text-[#0f766e] transition-colors cursor-pointer"
+            className="hover:text-[#0a5f41] transition-colors cursor-pointer"
           >
             Subjects
           </button>
           <button
             type="button"
             onClick={() => onNavigate("tutor")}
-            className="hover:text-[#0f766e] transition-colors cursor-pointer"
+            className="hover:text-[#0a5f41] transition-colors cursor-pointer"
           >
             AI Tutor
           </button>
