@@ -1,4 +1,4 @@
-const CACHE_VERSION = "medistudy-ke-v6";
+const CACHE_VERSION = "medistudy-ke-v7";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 

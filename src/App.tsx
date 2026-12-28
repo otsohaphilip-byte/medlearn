@@ -3,6 +3,7 @@ import { WifiOff } from "lucide-react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { Header, type AppView } from "./components/Header";
 import { HomePage } from "./components/HomePage";
+import { SubjectsListView } from "./components/SubjectsListView";
 import {
   SubjectNotesView,
   type DriveNoteItem,
@@ -107,22 +108,27 @@ function saveGuestQuota(dateKey: string, used: number): void {
   }
 }
 
-function loadGuestMessages(): TutorMessage[] {
-  const today = getNairobiDateKey();
+function loadChatMessagesByKey(storageKey: string): TutorMessage[] {
   try {
-    const raw = localStorage.getItem(GUEST_HISTORY_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as { dateKey?: string; messages?: TutorMessage[] };
-    if (parsed.dateKey !== today || !Array.isArray(parsed.messages)) return [];
-    return parsed.messages;
+    const parsed = JSON.parse(raw) as { messages?: TutorMessage[] } | TutorMessage[];
+    const list = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed.messages)
+        ? parsed.messages
+        : [];
+    return list.filter(
+      (m) => m && typeof m.id === "string" && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
+    );
   } catch {
     return [];
   }
 }
 
-function saveGuestMessages(messages: TutorMessage[]): void {
+function saveChatMessagesByKey(storageKey: string, messages: TutorMessage[]): void {
   try {
-    const lightweight = messages.map((m) => ({
+    const lightweight = messages.slice(-100).map((m) => ({
       id: m.id,
       role: m.role,
       content: m.content,
@@ -131,12 +137,24 @@ function saveGuestMessages(messages: TutorMessage[]): void {
       timestamp: m.timestamp,
     }));
     localStorage.setItem(
-      GUEST_HISTORY_KEY,
+      storageKey,
       JSON.stringify({ dateKey: getNairobiDateKey(), messages: lightweight })
     );
   } catch {
     // Ignore storage errors
   }
+}
+
+function loadGuestMessages(): TutorMessage[] {
+  return loadChatMessagesByKey(GUEST_HISTORY_KEY);
+}
+
+function saveGuestMessages(messages: TutorMessage[]): void {
+  saveChatMessagesByKey(GUEST_HISTORY_KEY, messages);
+}
+
+function getUserChatCacheKey(uid: string): string {
+  return `medlearn_chat_${uid.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`;
 }
 
 function loadInitialCourse(): CourseId {
@@ -147,6 +165,86 @@ function loadInitialCourse(): CourseId {
     // Ignore
   }
   return "nursing";
+}
+
+const APP_STATE_STORAGE_KEY = "medlearn_app_state_v1";
+
+interface PersistedAppState {
+  view: AppView;
+  course: CourseId;
+  subjectId: string | null;
+  breadcrumbs: FolderCrumb[];
+  searchQuery: string;
+  tutorSubject: string;
+  draftQuestion: string;
+  scrollPositions: Record<string, number>;
+}
+
+function getScrollKey(
+  view: AppView,
+  subjectId: string | null,
+  breadcrumbs: FolderCrumb[]
+): string {
+  if (view === "subject" && subjectId) {
+    const lastFolder = breadcrumbs[breadcrumbs.length - 1]?.id;
+    return lastFolder ? `subject:${subjectId}:${lastFolder}` : `subject:${subjectId}`;
+  }
+  return view;
+}
+
+function loadPersistedAppState(): PersistedAppState | null {
+  try {
+    const raw = localStorage.getItem(APP_STATE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedAppState>;
+    const validView: AppView =
+      parsed.view === "home" ||
+      parsed.view === "subjects" ||
+      parsed.view === "subject" ||
+      parsed.view === "tutor" ||
+      parsed.view === "account"
+        ? parsed.view
+        : "home";
+    const validCourse: CourseId = parsed.course === "clinical" ? "clinical" : loadInitialCourse();
+    const subjectId = typeof parsed.subjectId === "string" ? parsed.subjectId : null;
+    const breadcrumbs = Array.isArray(parsed.breadcrumbs)
+      ? parsed.breadcrumbs.filter(
+          (c): c is FolderCrumb =>
+            Boolean(c) && typeof c.id === "string" && typeof c.title === "string"
+        )
+      : [];
+    const scrollPositions: Record<string, number> = {};
+    if (parsed.scrollPositions && typeof parsed.scrollPositions === "object") {
+      for (const [k, v] of Object.entries(parsed.scrollPositions)) {
+        if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
+          scrollPositions[k] = v;
+        }
+      }
+    }
+    return {
+      view: validView === "subject" && !findSubjectById(subjectId) ? "subjects" : validView,
+      course: validCourse,
+      subjectId,
+      breadcrumbs: validView === "subject" ? breadcrumbs : [],
+      searchQuery: typeof parsed.searchQuery === "string" ? parsed.searchQuery : "",
+      tutorSubject:
+        typeof parsed.tutorSubject === "string" && parsed.tutorSubject
+          ? parsed.tutorSubject
+          : "All Subjects",
+      draftQuestion: typeof parsed.draftQuestion === "string" ? parsed.draftQuestion : "",
+      scrollPositions,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedAppState(state: PersistedAppState): void {
+  try {
+    localStorage.setItem(APP_STATE_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 interface AppHistoryState {
@@ -173,22 +271,25 @@ function getBaseUrl(): string {
 
 function getUrlForView(view: AppView, subjectId: string | null): string {
   const base = getBaseUrl();
+  if (view === "subjects") return `${base}#subjects`;
   if (view === "tutor") return `${base}#tutor`;
   if (view === "account") return `${base}#account`;
   if (view === "subject" && subjectId) return `${base}#notes/${encodeURIComponent(subjectId)}`;
   return base;
 }
 
-function parseInitialHash(): { view: AppView; subject: StudySubject | null } {
+function parseInitialHash(): { view: AppView; subject: StudySubject | null } | null {
   const hash = window.location.hash;
+  if (hash === "#subjects") return { view: "subjects", subject: null };
   if (hash === "#tutor") return { view: "tutor", subject: null };
   if (hash === "#account") return { view: "account", subject: null };
   if (hash.startsWith("#notes/")) {
     const id = decodeURIComponent(hash.slice("#notes/".length));
     const match = findSubjectById(id);
     if (match) return { view: "subject", subject: match };
+    return { view: "subjects", subject: null };
   }
-  return { view: "home", subject: null };
+  return null;
 }
 
 function isAppHistoryState(raw: unknown): raw is AppHistoryState {
@@ -197,6 +298,7 @@ function isAppHistoryState(raw: unknown): raw is AppHistoryState {
   return (
     obj.medlearnNav === true &&
     (obj.view === "home" ||
+      obj.view === "subjects" ||
       obj.view === "subject" ||
       obj.view === "tutor" ||
       obj.view === "account")
@@ -204,6 +306,12 @@ function isAppHistoryState(raw: unknown): raw is AppHistoryState {
 }
 
 export default function App() {
+  const initialPersistedRef = useRef<PersistedAppState | null | undefined>(undefined);
+  if (initialPersistedRef.current === undefined) {
+    initialPersistedRef.current = loadPersistedAppState();
+  }
+  const initialPersisted = initialPersistedRef.current;
+
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [savedAccounts, setSavedAccounts] = useState<SavedDeviceAccount[]>(() =>
@@ -213,13 +321,25 @@ export default function App() {
   const [bookmarks, setBookmarks] = useState<BookmarkDoc[]>([]);
   const [progress, setProgress] = useState<ProgressDoc[]>([]);
 
-  const [activeView, setActiveView] = useState<AppView>("home");
-  const [activeCourse, setActiveCourse] = useState<CourseId>(() => loadInitialCourse());
-  const [activeSubject, setActiveSubject] = useState<StudySubject | null>(null);
-  const [subjectBreadcrumbs, setSubjectBreadcrumbs] = useState<FolderCrumb[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedTutorSubject, setSelectedTutorSubject] = useState("All Subjects");
-  const [draftQuestion, setDraftQuestion] = useState("");
+  const [activeView, setActiveView] = useState<AppView>(
+    () => initialPersisted?.view ?? "home"
+  );
+  const [activeCourse, setActiveCourse] = useState<CourseId>(
+    () => initialPersisted?.course ?? loadInitialCourse()
+  );
+  const [activeSubject, setActiveSubject] = useState<StudySubject | null>(() =>
+    initialPersisted?.view === "subject" ? findSubjectById(initialPersisted.subjectId) : null
+  );
+  const [subjectBreadcrumbs, setSubjectBreadcrumbs] = useState<FolderCrumb[]>(
+    () => (initialPersisted?.view === "subject" ? initialPersisted.breadcrumbs : [])
+  );
+  const [searchQuery, setSearchQuery] = useState(() => initialPersisted?.searchQuery ?? "");
+  const [selectedTutorSubject, setSelectedTutorSubject] = useState(
+    () => initialPersisted?.tutorSubject ?? "All Subjects"
+  );
+  const [draftQuestion, setDraftQuestion] = useState(
+    () => initialPersisted?.draftQuestion ?? ""
+  );
   const [messages, setMessages] = useState<TutorMessage[]>(() => loadGuestMessages());
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -301,6 +421,12 @@ export default function App() {
       const updatedSaved = rememberDeviceAccount(user);
       setSavedAccounts(updatedSaved);
 
+      // Warm-restore this user's cached AI Tutor chat immediately while Firestore loads
+      const cachedChat = loadChatMessagesByKey(getUserChatCacheKey(user.uid));
+      if (cachedChat.length > 0) {
+        setMessages(cachedChat);
+      }
+
       const today = getNairobiDateKey();
       try {
         const [profile, bmList, progList, usedToday, chatHistory] = await Promise.all([
@@ -310,12 +436,18 @@ export default function App() {
           loadUserDailyUsage(user.uid, today),
           loadUserTutorHistory(user.uid),
         ]);
-        setActiveCourse(profile.course);
+        // Only apply profile course if the user has no freshly resumed persisted view
+        if (!initialPersistedRef.current?.course) {
+          setActiveCourse(profile.course);
+        }
         setBookmarks(bmList);
         setProgress(progList);
         setRemaining(Math.max(0, DAILY_QUESTION_LIMIT - usedToday));
         setLimit(DAILY_QUESTION_LIMIT);
-        setMessages(chatHistory);
+        if (chatHistory.length > 0 || cachedChat.length === 0) {
+          setMessages(chatHistory);
+          saveChatMessagesByKey(getUserChatCacheKey(user.uid), chatHistory);
+        }
       } catch (err) {
         console.error("Failed to load student data:", err);
       }
@@ -324,63 +456,183 @@ export default function App() {
     return () => unsubscribe();
   }, [syncGuestQuotaFromServer]);
 
+  // Persist AI Tutor messages reliably for both guests and signed-in users
   useEffect(() => {
-    if (authReady && !currentUser) {
+    if (!authReady) return;
+    if (currentUser) {
+      saveChatMessagesByKey(getUserChatCacheKey(currentUser.uid), messages);
+    } else {
       saveGuestMessages(messages);
     }
   }, [messages, authReady, currentUser]);
 
+  const scrollPositionsRef = useRef<Record<string, number>>(
+    initialPersisted?.scrollPositions ?? {}
+  );
+  const currentScrollKeyRef = useRef<string>(
+    getScrollKey(activeView, activeSubject?.id ?? null, subjectBreadcrumbs)
+  );
   const historyDepthRef = useRef(0);
   const lastHistoryStateRef = useRef<AppHistoryState>({
     medlearnNav: true,
-    view: "home",
+    view: activeView,
     course: activeCourse,
-    subjectId: null,
-    breadcrumbs: [],
+    subjectId: activeSubject?.id ?? null,
+    breadcrumbs: subjectBreadcrumbs,
     depth: 0,
   });
   const pendingScrollToSubjectsRef = useRef(false);
 
-  const scrollToViewTarget = useCallback((view: AppView, scrollToSubjects?: boolean) => {
-    if (view === "home" && scrollToSubjects) {
-      window.setTimeout(() => {
-        const el = document.getElementById("subjects");
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 60);
-    } else {
+  const persistCurrentStateSnapshot = useCallback(
+    (overrides?: Partial<PersistedAppState>) => {
+      const next: PersistedAppState = {
+        view: overrides?.view ?? activeView,
+        course: overrides?.course ?? activeCourse,
+        subjectId:
+          overrides?.subjectId !== undefined ? overrides.subjectId : activeSubject?.id ?? null,
+        breadcrumbs: overrides?.breadcrumbs ?? subjectBreadcrumbs,
+        searchQuery: overrides?.searchQuery ?? searchQuery,
+        tutorSubject: overrides?.tutorSubject ?? selectedTutorSubject,
+        draftQuestion: overrides?.draftQuestion ?? draftQuestion,
+        scrollPositions: overrides?.scrollPositions ?? scrollPositionsRef.current,
+      };
+      savePersistedAppState(next);
+    },
+    [
+      activeView,
+      activeCourse,
+      activeSubject,
+      subjectBreadcrumbs,
+      searchQuery,
+      selectedTutorSubject,
+      draftQuestion,
+    ]
+  );
+
+  // Save state whenever view/course/subject/search/tutor inputs change
+  useEffect(() => {
+    currentScrollKeyRef.current = getScrollKey(
+      activeView,
+      activeSubject?.id ?? null,
+      subjectBreadcrumbs
+    );
+    persistCurrentStateSnapshot();
+  }, [
+    activeView,
+    activeCourse,
+    activeSubject,
+    subjectBreadcrumbs,
+    searchQuery,
+    selectedTutorSubject,
+    draftQuestion,
+    persistCurrentStateSnapshot,
+  ]);
+
+  // Save scroll position on scroll (throttled), pagehide, and backgrounding
+  useEffect(() => {
+    let timer: number | null = null;
+    const captureScroll = () => {
+      const key = currentScrollKeyRef.current;
+      scrollPositionsRef.current[key] = Math.max(0, Math.round(window.scrollY));
+      persistCurrentStateSnapshot();
+    };
+
+    const handleScroll = () => {
+      if (timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        captureScroll();
+      }, 160);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        captureScroll();
+      }
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("pagehide", captureScroll);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("pagehide", captureScroll);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [persistCurrentStateSnapshot]);
+
+  const scrollToViewTarget = useCallback(
+    (
+      view: AppView,
+      subjectId: string | null,
+      breadcrumbs: FolderCrumb[],
+      options?: { scrollToSubjects?: boolean; restoreScroll?: boolean }
+    ) => {
+      if (view === "home" && options?.scrollToSubjects) {
+        window.setTimeout(() => {
+          const el = document.getElementById("subjects");
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 60);
+        return;
+      }
+      if (options?.restoreScroll) {
+        const key = getScrollKey(view, subjectId, breadcrumbs);
+        const savedY = scrollPositionsRef.current[key] ?? 0;
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: savedY, behavior: "auto" });
+        });
+        window.setTimeout(() => {
+          window.scrollTo({ top: savedY, behavior: "auto" });
+        }, 120);
+        return;
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  }, []);
+    },
+    []
+  );
 
   const applyViewState = useCallback(
-    (state: AppHistoryState, scrollToSubjects?: boolean) => {
+    (
+      state: AppHistoryState,
+      options?: { scrollToSubjects?: boolean; restoreScroll?: boolean }
+    ) => {
       setActiveCourse(state.course);
+      let nextSubjectId: string | null = null;
+      let nextBreadcrumbs: FolderCrumb[] = [];
+      let nextView: AppView = state.view;
+
       if (state.view === "subject") {
         const subject = findSubjectById(state.subjectId);
         if (subject) {
           setActiveSubject(subject);
-          setSubjectBreadcrumbs(Array.isArray(state.breadcrumbs) ? state.breadcrumbs : []);
+          nextSubjectId = subject.id;
+          nextBreadcrumbs = Array.isArray(state.breadcrumbs) ? state.breadcrumbs : [];
+          setSubjectBreadcrumbs(nextBreadcrumbs);
           setActiveView("subject");
         } else {
           setActiveSubject(null);
           setSubjectBreadcrumbs([]);
-          setActiveView("home");
+          nextView = "subjects";
+          setActiveView("subjects");
         }
       } else {
         setActiveSubject(null);
         setSubjectBreadcrumbs([]);
         setActiveView(state.view);
       }
+      currentScrollKeyRef.current = getScrollKey(nextView, nextSubjectId, nextBreadcrumbs);
       historyDepthRef.current = typeof state.depth === "number" ? Math.max(0, state.depth) : 0;
-      lastHistoryStateRef.current = state;
-      scrollToViewTarget(state.view, scrollToSubjects);
+      lastHistoryStateRef.current = { ...state, view: nextView, subjectId: nextSubjectId, breadcrumbs: nextBreadcrumbs };
+      scrollToViewTarget(nextView, nextSubjectId, nextBreadcrumbs, options);
     },
     [scrollToViewTarget]
   );
 
-  // Initialize browser history stack and handle Android/browser back button via popstate
+  // Initialize browser history stack from saved state (or hash) so Back works identically after resume
   useEffect(() => {
-    const initialCourse = loadInitialCourse();
+    const saved = initialPersistedRef.current;
+    const initialCourse = saved?.course ?? loadInitialCourse();
     const rootState: AppHistoryState = {
       medlearnNav: true,
       view: "home",
@@ -393,32 +645,103 @@ export default function App() {
     const existing = window.history.state;
     const parsedHash = parseInitialHash();
 
-    if (isAppHistoryState(existing)) {
-      applyViewState(existing);
-    } else if (parsedHash.view !== "home") {
-      // Ensure Homepage sits underneath deep-linked inner pages so Back returns to Home
+    const buildStackForTarget = (
+      view: AppView,
+      course: CourseId,
+      subject: StudySubject | null,
+      breadcrumbs: FolderCrumb[],
+      restoreScroll: boolean
+    ) => {
       window.history.replaceState(rootState, "", getBaseUrl());
+
+      if (view === "home") {
+        applyViewState(rootState, { restoreScroll });
+        return;
+      }
+
+      if (view === "subject" && subject) {
+        const subjectsState: AppHistoryState = {
+          medlearnNav: true,
+          view: "subjects",
+          course: subject.course,
+          subjectId: null,
+          breadcrumbs: [],
+          depth: 1,
+        };
+        window.history.pushState(subjectsState, "", getUrlForView("subjects", null));
+
+        const subjectRootState: AppHistoryState = {
+          medlearnNav: true,
+          view: "subject",
+          course: subject.course,
+          subjectId: subject.id,
+          breadcrumbs: [],
+          depth: 2,
+        };
+        window.history.pushState(subjectRootState, "", getUrlForView("subject", subject.id));
+
+        let finalState = subjectRootState;
+        for (let i = 0; i < breadcrumbs.length; i++) {
+          finalState = {
+            medlearnNav: true,
+            view: "subject",
+            course: subject.course,
+            subjectId: subject.id,
+            breadcrumbs: breadcrumbs.slice(0, i + 1),
+            depth: 3 + i,
+          };
+          window.history.pushState(finalState, "", getUrlForView("subject", subject.id));
+        }
+        applyViewState(finalState, { restoreScroll });
+        return;
+      }
+
       const innerState: AppHistoryState = {
         medlearnNav: true,
-        view: parsedHash.view,
-        course: parsedHash.subject?.course ?? initialCourse,
-        subjectId: parsedHash.subject?.id ?? null,
+        view,
+        course,
+        subjectId: null,
         breadcrumbs: [],
         depth: 1,
       };
-      window.history.pushState(innerState, "", getUrlForView(innerState.view, innerState.subjectId));
-      applyViewState(innerState);
+      window.history.pushState(innerState, "", getUrlForView(view, null));
+      applyViewState(innerState, { restoreScroll });
+    };
+
+    if (isAppHistoryState(existing)) {
+      applyViewState(existing, { restoreScroll: true });
+    } else if (parsedHash) {
+      buildStackForTarget(
+        parsedHash.view,
+        parsedHash.subject?.course ?? initialCourse,
+        parsedHash.subject,
+        [],
+        true
+      );
+    } else if (saved && saved.view !== "home") {
+      buildStackForTarget(
+        saved.view,
+        saved.course,
+        saved.view === "subject" ? findSubjectById(saved.subjectId) : null,
+        saved.breadcrumbs,
+        true
+      );
     } else {
       window.history.replaceState(rootState, "", getBaseUrl());
-      lastHistoryStateRef.current = rootState;
-      historyDepthRef.current = 0;
+      applyViewState(rootState, { restoreScroll: true });
     }
 
     const handlePopState = (event: PopStateEvent) => {
+      // Save scroll of the page we're leaving before swapping view
+      scrollPositionsRef.current[currentScrollKeyRef.current] = Math.max(
+        0,
+        Math.round(window.scrollY)
+      );
+
       const prevState = lastHistoryStateRef.current;
       const rawNext = event.state;
 
-      // If closing a modal (Delete Account / Install App guide), keep the current page visible
+      // Closing a modal pushed directly by a child component
       if (prevState.modal) {
         if (isAppHistoryState(rawNext)) {
           historyDepthRef.current = Math.max(0, rawNext.depth);
@@ -439,12 +762,12 @@ export default function App() {
             breadcrumbs: [],
             depth: 0,
           },
-          shouldScroll
+          { scrollToSubjects: shouldScroll, restoreScroll: !shouldScroll }
         );
         return;
       }
 
-      // When closing a modal on the exact same view, keep scroll position and page state untouched
+      // Closing a modal on the exact same view — keep scroll position untouched
       if (
         rawNext.view === prevState.view &&
         rawNext.subjectId === prevState.subjectId &&
@@ -470,7 +793,10 @@ export default function App() {
       if (rawNext.view === "home") {
         pendingScrollToSubjectsRef.current = false;
       }
-      applyViewState(rawNext, shouldScroll);
+      applyViewState(rawNext, {
+        scrollToSubjects: shouldScroll,
+        restoreScroll: !shouldScroll,
+      });
     };
 
     window.addEventListener("popstate", handlePopState);
@@ -489,14 +815,16 @@ export default function App() {
     }
   };
 
-  const navigateToInner = useCallback(
-    (
-      view: Exclude<AppView, "home">,
-      course: CourseId,
-      subject: StudySubject | null,
-      breadcrumbs: FolderCrumb[] = []
-    ) => {
-      const current = (window.history.state as AppHistoryState | null) ?? lastHistoryStateRef.current;
+  const navigateToTopInner = useCallback(
+    (view: "subjects" | "tutor" | "account", course: CourseId) => {
+      // Save current page scroll before moving
+      scrollPositionsRef.current[currentScrollKeyRef.current] = Math.max(
+        0,
+        Math.round(window.scrollY)
+      );
+
+      const current =
+        (window.history.state as AppHistoryState | null) ?? lastHistoryStateRef.current;
       const currentDepth =
         isAppHistoryState(current) && typeof current.depth === "number"
           ? Math.max(0, current.depth)
@@ -510,27 +838,33 @@ export default function App() {
         medlearnNav: true,
         view,
         course,
-        subjectId: subject?.id ?? null,
-        breadcrumbs,
+        subjectId: null,
+        breadcrumbs: [],
         depth: nextDepth,
         returnToHome,
       };
-      const nextUrl = getUrlForView(view, nextState.subjectId);
+      const nextUrl = getUrlForView(view, null);
 
       if (isOnHome) {
         window.history.pushState(nextState, "", nextUrl);
       } else {
         window.history.replaceState(nextState, "", nextUrl);
       }
-      applyViewState(nextState);
+      applyViewState(nextState, { restoreScroll: false });
     },
     [activeView, applyViewState]
   );
 
   const handleNavigate = (view: AppView, scrollToSubjects?: boolean) => {
+    scrollPositionsRef.current[currentScrollKeyRef.current] = Math.max(
+      0,
+      Math.round(window.scrollY)
+    );
+
     if (view === "home") {
       const currentDepth =
-        isAppHistoryState(window.history.state) && typeof window.history.state.depth === "number"
+        isAppHistoryState(window.history.state) &&
+        typeof window.history.state.depth === "number"
           ? Math.max(0, window.history.state.depth)
           : historyDepthRef.current;
 
@@ -547,22 +881,83 @@ export default function App() {
             breadcrumbs: [],
             depth: 0,
           },
-          scrollToSubjects
+          { scrollToSubjects, restoreScroll: false }
         );
       }
       return;
     }
 
-    navigateToInner(view, activeCourse, view === "subject" ? activeSubject : null, []);
+    if (view === "subject") {
+      if (activeSubject) {
+        navigateToTopInner("subjects", activeCourse);
+      } else {
+        navigateToTopInner("subjects", activeCourse);
+      }
+      return;
+    }
+
+    navigateToTopInner(view, activeCourse);
   };
 
+  // Always place Subjects (depth 1) beneath Subject (depth 2) so Back goes Subject -> Subjects -> Home
   const handleSelectSubject = (subject: StudySubject) => {
+    scrollPositionsRef.current[currentScrollKeyRef.current] = Math.max(
+      0,
+      Math.round(window.scrollY)
+    );
     handleCourseChange(subject.course);
-    navigateToInner("subject", subject.course, subject, []);
+
+    const subjectState: AppHistoryState = {
+      medlearnNav: true,
+      view: "subject",
+      course: subject.course,
+      subjectId: subject.id,
+      breadcrumbs: [],
+      depth: 2,
+      returnToHome: false,
+    };
+
+    if (activeView === "subjects" && historyDepthRef.current === 1) {
+      window.history.pushState(subjectState, "", getUrlForView("subject", subject.id));
+      applyViewState(subjectState, { restoreScroll: false });
+      return;
+    }
+
+    const subjectsState: AppHistoryState = {
+      medlearnNav: true,
+      view: "subjects",
+      course: subject.course,
+      subjectId: null,
+      breadcrumbs: [],
+      depth: 1,
+      returnToHome: false,
+    };
+
+    if (historyDepthRef.current === 0 || activeView === "home") {
+      window.history.pushState(subjectsState, "", getUrlForView("subjects", null));
+      window.history.pushState(subjectState, "", getUrlForView("subject", subject.id));
+    } else {
+      window.history.replaceState(subjectsState, "", getUrlForView("subjects", null));
+      window.history.pushState(subjectState, "", getUrlForView("subject", subject.id));
+    }
+    applyViewState(subjectState, { restoreScroll: false });
+  };
+
+  const handleBackFromSubject = () => {
+    const stepsToSubjects = 1 + subjectBreadcrumbs.length;
+    if (historyDepthRef.current >= 2 && historyDepthRef.current > stepsToSubjects - 1) {
+      window.history.go(-stepsToSubjects);
+    } else {
+      navigateToTopInner("subjects", activeCourse);
+    }
   };
 
   const handleOpenFolder = (crumb: FolderCrumb) => {
     if (!activeSubject) return;
+    scrollPositionsRef.current[currentScrollKeyRef.current] = Math.max(
+      0,
+      Math.round(window.scrollY)
+    );
     const nextBreadcrumbs = [...subjectBreadcrumbs, crumb];
     const nextDepth = historyDepthRef.current + 1;
     const nextState: AppHistoryState = {
@@ -575,13 +970,13 @@ export default function App() {
       returnToHome: false,
     };
     window.history.pushState(nextState, "", getUrlForView("subject", activeSubject.id));
-    applyViewState(nextState);
+    applyViewState(nextState, { restoreScroll: false });
   };
 
   const handleSelectBreadcrumb = (nextBreadcrumbs: FolderCrumb[]) => {
     if (!activeSubject) return;
     const diff = subjectBreadcrumbs.length - nextBreadcrumbs.length;
-    if (diff > 0 && historyDepthRef.current >= 1 + nextBreadcrumbs.length) {
+    if (diff > 0 && historyDepthRef.current >= 2 + nextBreadcrumbs.length) {
       window.history.go(-diff);
       return;
     }
@@ -591,11 +986,11 @@ export default function App() {
       course: activeSubject.course,
       subjectId: activeSubject.id,
       breadcrumbs: nextBreadcrumbs,
-      depth: Math.max(1, 1 + nextBreadcrumbs.length),
+      depth: Math.max(2, 2 + nextBreadcrumbs.length),
       returnToHome: false,
     };
     window.history.replaceState(nextState, "", getUrlForView("subject", activeSubject.id));
-    applyViewState(nextState);
+    applyViewState(nextState, { restoreScroll: false });
   };
 
   const handleOpenTutor = (
@@ -617,7 +1012,7 @@ export default function App() {
     if (starterQuestion) {
       setDraftQuestion(starterQuestion);
     }
-    navigateToInner("tutor", nextCourse, null, []);
+    navigateToTopInner("tutor", nextCourse);
   };
 
   const handleToggleBookmark = async (item: DriveNoteItem, subject: StudySubject) => {
@@ -928,6 +1323,18 @@ export default function App() {
           />
         )}
 
+        {activeView === "subjects" && (
+          <SubjectsListView
+            activeCourse={activeCourse}
+            onCourseChange={handleCourseChange}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onSelectSubject={handleSelectSubject}
+            onOpenTutor={handleOpenTutor}
+            onBackHome={() => handleNavigate("home")}
+          />
+        )}
+
         {activeView === "subject" && activeSubject && (
           <SubjectNotesView
             subject={activeSubject}
@@ -938,7 +1345,7 @@ export default function App() {
             completedIds={completedIds}
             onToggleBookmark={(item, sub) => void handleToggleBookmark(item, sub)}
             onToggleCompleted={(item, sub) => void handleToggleCompleted(item, sub)}
-            onBack={() => handleNavigate("home", true)}
+            onBack={handleBackFromSubject}
             onAskTutor={handleOpenTutor}
           />
         )}
