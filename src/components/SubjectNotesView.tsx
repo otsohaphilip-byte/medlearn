@@ -27,13 +27,16 @@ export interface DriveNoteItem {
   sourceFolderId: string;
 }
 
-interface FolderCrumb {
+export interface FolderCrumb {
   id: string;
   title: string;
 }
 
 interface SubjectNotesViewProps {
   subject: StudySubject;
+  breadcrumbs: FolderCrumb[];
+  onOpenFolder: (crumb: FolderCrumb) => void;
+  onSelectBreadcrumb: (nextBreadcrumbs: FolderCrumb[]) => void;
   bookmarkedIds: Set<string>;
   completedIds: Set<string>;
   onToggleBookmark: (item: DriveNoteItem, subject: StudySubject) => void;
@@ -54,6 +57,9 @@ function FileBadgeIcon({ item }: { item: DriveNoteItem }) {
 
 export const SubjectNotesView: React.FC<SubjectNotesViewProps> = ({
   subject,
+  breadcrumbs,
+  onOpenFolder,
+  onSelectBreadcrumb,
   bookmarkedIds,
   completedIds,
   onToggleBookmark,
@@ -61,7 +67,6 @@ export const SubjectNotesView: React.FC<SubjectNotesViewProps> = ({
   onBack,
   onAskTutor,
 }) => {
-  const [breadcrumbs, setBreadcrumbs] = useState<FolderCrumb[]>([]);
   const [items, setItems] = useState<DriveNoteItem[]>([]);
   const [systems, setSystems] = useState<Array<{ name: string; count: number }>>([]);
   const [selectedSystem, setSelectedSystem] = useState<string>("All");
@@ -119,10 +124,6 @@ export const SubjectNotesView: React.FC<SubjectNotesViewProps> = ({
     void fetchNotes(activeFolderIds);
   }, [activeFolderIds, fetchNotes]);
 
-  useEffect(() => {
-    setBreadcrumbs([]);
-  }, [subject.id]);
-
   const filteredItems = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     return items.filter((item) => {
@@ -174,7 +175,7 @@ export const SubjectNotesView: React.FC<SubjectNotesViewProps> = ({
             <ChevronRight className="w-3.5 h-3.5 text-[#8ba599]" aria-hidden="true" />
             <button
               type="button"
-              onClick={() => setBreadcrumbs([])}
+              onClick={() => onSelectBreadcrumb([])}
               className={`hover:text-[#0a5f41] cursor-pointer ${
                 breadcrumbs.length === 0 ? "font-semibold text-[#10251c]" : ""
               }`}
@@ -186,7 +187,7 @@ export const SubjectNotesView: React.FC<SubjectNotesViewProps> = ({
                 <ChevronRight className="w-3.5 h-3.5 text-[#8ba599]" aria-hidden="true" />
                 <button
                   type="button"
-                  onClick={() => setBreadcrumbs((prev) => prev.slice(0, idx + 1))}
+                  onClick={() => onSelectBreadcrumb(breadcrumbs.slice(0, idx + 1))}
                   className={`hover:text-[#0a5f41] cursor-pointer truncate max-w-[180px] ${
                     idx === breadcrumbs.length - 1
                       ? "font-semibold text-[#10251c]"
@@ -357,10 +358,7 @@ export const SubjectNotesView: React.FC<SubjectNotesViewProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() =>
-                          setBreadcrumbs((prev) => [
-                            ...prev,
-                            { id: item.id, title: item.title },
-                          ])
+                          onOpenFolder({ id: item.id, title: item.title })
                         }
                         className="group w-full text-left bg-white border border-[#d8e7df] hover:border-[#0e7a53] rounded-xl p-4 flex items-center justify-between gap-3 transition-all cursor-pointer"
                       >

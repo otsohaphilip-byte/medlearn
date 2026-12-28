@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -105,6 +105,45 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [reauthPassword, setReauthPassword] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handlePop = (event: PopStateEvent) => {
+      const state = event.state as { modal?: string } | null;
+      if (state?.modal !== "delete-account") {
+        setShowDeleteModal(false);
+      }
+    };
+    window.addEventListener("popstate", handlePop);
+    return () => window.removeEventListener("popstate", handlePop);
+  }, []);
+
+  const openDeleteModal = () => {
+    setDeleteError(null);
+    setShowDeleteModal(true);
+    const current = (window.history.state as Record<string, unknown> | null) ?? {};
+    if (current.modal !== "delete-account") {
+      const nextDepth = typeof current.depth === "number" ? current.depth + 1 : 2;
+      window.history.pushState(
+        { ...current, modal: "delete-account", depth: nextDepth },
+        ""
+      );
+    }
+  };
+
+  const closeDeleteModal = (fromCompletedDelete = false) => {
+    setShowDeleteModal(false);
+    const current = (window.history.state as Record<string, unknown> | null) ?? {};
+    if (current.modal === "delete-account") {
+      if (fromCompletedDelete) {
+        const rest = { ...current };
+        delete rest.modal;
+        const prevDepth = typeof current.depth === "number" ? Math.max(1, current.depth - 1) : 1;
+        window.history.replaceState({ ...rest, depth: prevDepth }, "");
+      } else {
+        window.history.back();
+      }
+    }
+  };
 
   const isPasswordProvider = Boolean(
     user?.providerData.some((p) => p.providerId === "password")
@@ -218,7 +257,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
       await deleteUser(user);
       forgetDeviceAccount(uid);
       onAccountForgotten(uid);
-      setShowDeleteModal(false);
+      closeDeleteModal(true);
       setReauthPassword("");
       setNotice("Your account and saved study data have been deleted.");
     } catch (err) {
@@ -231,7 +270,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
           await deleteUser(user);
           forgetDeviceAccount(uid);
           onAccountForgotten(uid);
-          setShowDeleteModal(false);
+          closeDeleteModal(true);
           setNotice("Your account and saved study data have been deleted.");
           return;
         } catch (retryErr) {
@@ -715,10 +754,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => {
-                setDeleteError(null);
-                setShowDeleteModal(true);
-              }}
+              onClick={openDeleteModal}
               className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl border border-[#e3b5b5] bg-white hover:bg-[#fdf2f2] text-[#a61b1b] text-sm font-semibold shrink-0 cursor-pointer"
             >
               <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -735,7 +771,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-account-title"
-          onClick={() => setShowDeleteModal(false)}
+          onClick={() => closeDeleteModal(false)}
         >
           <div
             className="w-full max-w-sm rounded-2xl bg-white border border-[#d8e7df] p-6 shadow-xl space-y-4"
@@ -751,7 +787,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               <button
                 type="button"
                 aria-label="Cancel"
-                onClick={() => setShowDeleteModal(false)}
+                onClick={() => closeDeleteModal(false)}
                 className="p-1 text-[#668075] hover:text-[#152a21] cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -786,7 +822,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <div className="flex items-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setShowDeleteModal(false)}
+                onClick={() => closeDeleteModal(false)}
                 className="flex-1 h-10 rounded-xl border border-[#d8e7df] text-sm font-medium text-[#152a21] hover:bg-[#f6fbf8] cursor-pointer"
               >
                 Cancel

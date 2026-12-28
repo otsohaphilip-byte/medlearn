@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Download, Share, Smartphone, X } from "lucide-react";
 import { usePWAInstall } from "../hooks/usePWAInstall";
 
@@ -12,16 +12,47 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
+  useEffect(() => {
+    const handlePop = (event: PopStateEvent) => {
+      const state = event.state as { modal?: string } | null;
+      if (state?.modal !== "install-guide") {
+        setShowGuide(false);
+      }
+    };
+    window.addEventListener("popstate", handlePop);
+    return () => window.removeEventListener("popstate", handlePop);
+  }, []);
+
   if (isInstalled) {
     return null;
   }
+
+  const openGuide = () => {
+    setShowGuide(true);
+    const current = (window.history.state as Record<string, unknown> | null) ?? {};
+    if (current.modal !== "install-guide") {
+      const nextDepth = typeof current.depth === "number" ? current.depth + 1 : 1;
+      window.history.pushState(
+        { ...current, modal: "install-guide", depth: nextDepth },
+        ""
+      );
+    }
+  };
+
+  const closeGuide = () => {
+    setShowGuide(false);
+    const current = (window.history.state as Record<string, unknown> | null) ?? {};
+    if (current.modal === "install-guide") {
+      window.history.back();
+    }
+  };
 
   const handleClick = async () => {
     if (isInstallable) {
       await install();
       return;
     }
-    setShowGuide(true);
+    openGuide();
   };
 
   return (
@@ -52,7 +83,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="install-guide-title"
-          onClick={() => setShowGuide(false)}
+          onClick={closeGuide}
         >
           <div
             className="w-full max-w-sm rounded-2xl bg-white border border-[#d8e7df] p-6 shadow-xl"
@@ -80,7 +111,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowGuide(false)}
+                onClick={closeGuide}
                 aria-label="Close install instructions"
                 className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#587266] hover:bg-[#edf8f2] hover:text-[#10251c] cursor-pointer"
               >
@@ -140,7 +171,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
             <button
               type="button"
-              onClick={() => setShowGuide(false)}
+              onClick={closeGuide}
               className="mt-5 w-full h-11 rounded-xl bg-[#0e7a53] hover:bg-[#0a5f41] text-white text-sm font-semibold transition-colors cursor-pointer"
             >
               Got it
